@@ -6,7 +6,7 @@ Live at: **https://dejoski.github.io/contexo/** (GitHub Pages, auto-built from t
 
 ## How it works
 
-- 97 daily puzzles preloaded (2026-09-07 … 2026-12-12), each **precomputed by an LLM** (`muse-spark-1.3-contributor`): a human-quality top-150 ranking, two bipolar semantic axes (e.g. *Drink ↔ Food*, *Calming ↔ Stimulating*), and (x, y) coordinates for every ranked word. Secrets are unique across all 97 puzzles.
+- 127 daily puzzles preloaded as of 2026-12-14 (2026-09-07 … 2027-01-11), each **precomputed by an LLM** (`muse-spark-1.3-contributor`): a human-quality top-150 ranking, two bipolar semantic axes (e.g. *Drink ↔ Food*, *Calming ↔ Stimulating*), and (x, y) coordinates for every ranked word. Secrets are unique across all preloaded puzzles.
 - The site itself is fully static (`site/`): `index.html` + `styles.css` + `app.js`. No backend, no build step.
 - A GitHub Action (`.github/workflows/daily-puzzle.yml`) generates the next day's puzzle every night at 00:05 ET and commits it.
 
@@ -19,7 +19,7 @@ site/                    # the game (static)
   app.js
   data/
     vocab.json           # 20,022 guessable words
-    index.json           # puzzle date index (97 dates)
+    index.json           # puzzle date index
     puzzles/YYYY-MM-DD.json
 scripts/
   generate_puzzle.py     # builds one puzzle via the Meta model API
