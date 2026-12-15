@@ -12,9 +12,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -27,7 +27,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::SPARK_API_KEY secret is not set - skipping puzzle generation. Puzzles are pre-generated through 2026-12-12; set the SPARK_API_KEY repo secret to resume automatic generation."
+            echo "::warning::SPARK_API_KEY secret is not set - skipping puzzle generation. Puzzles are pre-generated through 2027-01-11; set the SPARK_API_KEY repo secret to resume automatic generation."
           fi
 
       - name: Generate next puzzle
