@@ -289,7 +289,10 @@ function handleGuess(e) {
     return;
   }
   const rank = lookupRank(w);
+  const firstHumanGuess = !state.guesses.some((g) => !g.hint);
   state.guesses.push({ w, rank });
+  if (firstHumanGuess) window.contexoMetrics?.track('game_start');
+  window.contexoMetrics?.track('guess_completed');
   input.value = '';
   input.focus();
   if (rank === 1) {
@@ -302,6 +305,7 @@ function handleGuess(e) {
 
 function onWin() {
   state.won = true;
+  window.contexoMetrics?.track('puzzle_solved');
   if (!state.scored && isRealDaily()) {
     scoreGame(true);
     state.scored = true;
