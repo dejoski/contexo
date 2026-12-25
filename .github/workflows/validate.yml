@@ -1,0 +1,29 @@
+name: Validate puzzles
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Validate every puzzle against the SPEC
+        run: python3 scripts/validate_puzzles.py
+
+      - name: Syntax-check the game script
+        run: node --check site/app.js
