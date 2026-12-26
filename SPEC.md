@@ -29,7 +29,7 @@ Rank lookup: word in `ranks` → index+1. Else in `tail` → 151+index. Else →
 
 ## Game modes
 - **Daily**: puzzle file for the player's local date (`data/puzzles/<local YYYY-MM-DD>.json`). Numbered `#<puzzle_number>` (series counts from 2026-09-07 = #1). State in localStorage `contexo:daily:<date>`: `{guesses: [{w, rank}], hints: n, won: bool, gaveUp: bool}`. Streak in `contexo:streak`: `{current, best, lastWonDate, repairsLeft, lastRepairWeek}`.
-- **Practice**: random puzzle from `index.json` (not today). State in `contexo:practice` (single slot, overwrite). Never touches daily stats/streak. "↻ New puzzle" button (practice only) starts a fresh random puzzle after confirm.
+- **Practice**: random past puzzle from `index.json` (never today or a future daily). State in `contexo:practice` (single slot, overwrite). Never touches daily stats/streak. When a Daily cannot load, the game offers Practice automatically. An open Daily expires at local midnight and can no longer affect the streak. "↻ New puzzle" button (practice only) starts a fresh random puzzle after confirm.
 - **Archive**: date-picker modal listing every past daily (dates < today, newest first). Selecting a date loads it reusing the same `contexo:daily:<date>` state key, so progress persists. Archive games count toward stats played/won but NEVER touch the streak (streak stays calendar-daily only).
 - **How to Play** overlay on first visit (`contexo:seenHowTo`).
 

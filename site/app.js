@@ -87,7 +87,7 @@ function stateKey() {
 }
 function saveState() { store.set(stateKey(), state); }
 // Only a pure daily game (today's puzzle, no ?d override) touches stats/streak.
-function isRealDaily() { return mode === 'daily' && !oneOff; }
+function isRealDaily() { return mode === 'daily' && !oneOff && puzzleDate === todayLocal(); }
 // Archive replays a past daily: counts toward stats, never touches the streak.
 function isArchive() { return mode === 'archive'; }
 
@@ -277,7 +277,7 @@ function handleGuess(e) {
   const input = $('guess-input');
   const w = input.value.trim().toLowerCase();
   if (!w) { shakeInput(); return; }
-  if (vocab.size > 0 && !vocab.has(w)) {
+  if (!vocab || !/^[a-z]+$/.test(w) || (vocab.size > 0 && !vocab.has(w))) {
     shakeInput();
     toast('Not in word list');
     return;
@@ -314,8 +314,9 @@ function onWin() {
   render();
   toast(`🎉 Correct! The secret was “${puzzle.secret}”`);
   // The win moment is peak share intent — open the share sheet automatically.
+  const finished = state;
   setTimeout(() => {
-    if (!puzzle || !state || !state.won) return;
+    if (state !== finished || !state.won) return;
     openShare();
   }, 600);
 }
@@ -381,8 +382,10 @@ function handleHint() {
 
 function openGiveUp() {
   if (!puzzle || !state || state.won || state.gaveUp) return;
-  $('giveup-body').innerHTML =
-    '<p>Give up and reveal the secret? This counts as a loss and breaks your streak.</p>';
+  const effect = isRealDaily() ? 'This counts as a loss and breaks your streak.'
+    : isArchive() ? 'This counts as a loss. Your streak is safe.'
+    : 'Your stats and streak are safe.';
+  $('giveup-body').textContent = 'Give up and reveal the secret? ' + effect;
   $('giveup-confirm-btn').style.display = '';
   openModal($('modal-giveup'));
 }
@@ -439,13 +442,15 @@ function renderStreakLine() {
   // Repair offer: lastWonDate is the day before yesterday (one missed day) + repairs left.
   const dby = addDays(today, -2);
   // Repair offer: daily mode only (archive never touches the streak).
-  if (mode === 'daily' && st.lastWonDate === dby && st.repairsLeft > 0 && state && !state.won) {
+  if (isRealDaily() && st.current > 0 && st.lastWonDate === dby && st.repairsLeft > 0 && state && !state.won && !state.gaveUp) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.id = 'repair-btn';
     btn.textContent = `Repair streak (${st.repairsLeft} left this week)`;
     btn.addEventListener('click', () => {
       const s2 = getStreak();
+      if (!isRealDaily() || today !== todayLocal() || s2.lastWonDate !== dby ||
+          !s2.current || !s2.repairsLeft || state.won || state.gaveUp) return;
       s2.lastWonDate = addDays(today, -1);
       s2.repairsLeft -= 1;
       saveStreak(s2);
@@ -553,6 +558,11 @@ function dailyFinished() {
 function renderCountdown() {
   const el = $('countdown-line');
   if (!el) return;
+  if (mode === 'daily' && !oneOff && puzzleDate && puzzleDate < todayLocal()) {
+    el.hidden = false;
+    el.textContent = 'A new puzzle is ready. Tap Daily to play it. This board no longer affects your streak.';
+    return;
+  }
   if (!dailyFinished()) { el.hidden = true; el.textContent = ''; return; }
   const ms = msUntilMidnight();
   el.hidden = false;
@@ -875,48 +885,71 @@ function onShortcutKey(e) {
 }
 
 // ---------------- mode / puzzle loading ----------------
-async function loadDaily(date) {
-  mode = 'daily';
-  puzzleDate = date;
-  puzzle = await loadPuzzle(date);
-  state = store.get(`contexo:daily:${date}`, freshState());
-  buildLookup();
-  render();
+// Only the most recent navigation may install a board. Until it succeeds,
+// guesses and storage continue to belong to the board still on screen.
+let navigation = 0;
+
+function validDate(date) {
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+    && dateStr(parseDate(date)) === date;
 }
 
-async function loadPractice(forceNew) {
-  mode = 'practice';
+async function switchBoard(target, date, forceNew = false) {
+  const request = ++navigation;
   const today = todayLocal();
-  const ps = store.get('contexo:practice', null);
-  if (!forceNew && ps && ps.date && !ps.won && !ps.gaveUp) {
-    // resume in-progress practice game
-    puzzleDate = ps.date;
-    puzzle = await loadPuzzle(puzzleDate);
-    state = ps;
-  } else {
-    const idx = await loadIndex();
-    const pool = (idx.puzzles || []).filter((d) => d !== today);
-    if (!pool.length) throw new Error('No practice puzzles available');
-    puzzleDate = pool[Math.floor(Math.random() * pool.length)];
-    puzzle = await loadPuzzle(puzzleDate);
-    state = Object.assign(freshState(), { date: puzzleDate });
-    saveState();
+  try {
+    let resume = false;
+    if (target === 'practice') {
+      const saved = store.get('contexo:practice', null);
+      if (!forceNew && saved && validDate(saved.date) && saved.date < today &&
+          !saved.won && !saved.gaveUp) {
+        date = saved.date;
+        resume = true;
+      } else {
+        const idx = await loadIndex();
+        if (request !== navigation) return false;
+        // Preloaded future puzzles are spoilers, even in Practice.
+        const pool = idx.puzzles.filter(d => validDate(d) && d < today);
+        if (!pool.length) throw new Error('No past puzzles available yet');
+        const alternatives = pool.filter(d => d !== saved?.date);
+        const choices = alternatives.length ? alternatives : pool;
+        date = choices[Math.floor(Math.random() * choices.length)];
+      }
+    }
+    if (!validDate(date) || date > today || (target !== 'daily' && date === today)) {
+      throw new Error('This puzzle is not available yet');
+    }
+    const next = await loadPuzzle(date);
+    if (request !== navigation) return false;
+    if (next?.meta?.date !== date || !Array.isArray(next.ranks) ||
+        !next.secret || next.ranks[0] !== next.secret || !Array.isArray(next.tail) ||
+        !Array.isArray(next.answer_coords) || !Array.isArray(next.axes) || !next.coords) {
+      throw new Error('Puzzle data is incomplete');
+    }
+    const practice = target === 'practice';
+    const saved = store.get(practice ? 'contexo:practice' : 'contexo:daily:' + date, null);
+    const usable = (!practice || (resume && saved?.date === date)) && Array.isArray(saved?.guesses);
+    const nextState = usable ? saved : freshState();
+    if (practice) nextState.date = date;
+    mode = target;
+    puzzleDate = date;
+    oneOff = target === 'daily' && date !== todayLocal();
+    puzzle = next;
+    state = nextState;
+    buildLookup();
+    if (practice && !usable) saveState();
+    $('guess-input').value = '';
+    render();
+    return true;
+  } catch (error) {
+    if (request === navigation) throw error;
+    return false;
   }
-  buildLookup();
-  render();
 }
 
-async function loadArchive(date) {
-  // Archive replays a past daily under the SAME per-date state key, so
-  // progress persists; scoring counts played/won but never the streak.
-  mode = 'archive';
-  oneOff = false;
-  puzzleDate = date;
-  puzzle = await loadPuzzle(date);
-  state = store.get(`contexo:daily:${date}`, freshState());
-  buildLookup();
-  render();
-}
+function loadDaily(date) { return switchBoard('daily', date); }
+function loadPractice(forceNew) { return switchBoard('practice', null, forceNew); }
+function loadArchive(date) { return switchBoard('archive', date); }
 
 function prettyDate(ds) {
   return parseDate(ds).toLocaleDateString(undefined, {
@@ -973,16 +1006,15 @@ async function loadGame() {
   const dParam = params.get('d');
   const today = todayLocal();
   try {
-    if (dParam && /^\d{4}-\d{2}-\d{2}$/.test(dParam)) {
-      oneOff = dParam !== today; // one-off challenge link: no streak/stats effect
-      await loadDaily(dParam);
-    } else {
-      oneOff = false;
-      await loadDaily(today);
-    }
+    await loadDaily(validDate(dParam) && dParam <= today ? dParam : today);
   } catch (e) {
-    $('puzzle-title').textContent = 'Contexo';
-    toast(`Could not load puzzle: ${e.message}`);
+    // A missed generator run must not leave the whole game unplayable.
+    try {
+      if (await loadPractice()) toast('Daily unavailable — playing Practice. Tap Daily to retry.');
+    } catch {
+      $('puzzle-title').textContent = 'Puzzle unavailable';
+      toast('Tap Daily to retry, or choose a past puzzle in Archive.');
+    }
   }
 }
 
@@ -1023,13 +1055,12 @@ function bindUI() {
   });
 
   $('mode-daily').addEventListener('click', async () => {
-    if (mode === 'daily' && !oneOff) return;
-    history.replaceState(null, '', location.pathname);
-    oneOff = false;
-    try { await loadDaily(todayLocal()); } catch (e) { toast(`Could not load puzzle: ${e.message}`); }
+    try {
+      if (await loadDaily(todayLocal())) history.replaceState(null, '', location.pathname);
+    } catch (e) { toast(`Could not load puzzle: ${e.message}`); }
   });
   $('mode-practice').addEventListener('click', async () => {
-    if (mode === 'practice') return;
+    if (mode === 'practice') { ++navigation; return; }
     try { await loadPractice(); } catch (e) { toast(`Could not load practice: ${e.message}`); }
   });
   $('mode-archive').addEventListener('click', async () => {
