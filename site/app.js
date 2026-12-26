@@ -149,9 +149,12 @@ function shakeInput() {
 
 // ---------------- modals ----------------
 const MODAL_IDS = ['modal-howto', 'modal-stats', 'modal-giveup', 'modal-share', 'modal-archive'];
+// A confirmation belongs to the visible game when it was requested.
+let giveUpBoard = null;
 function openModal(m) { m.classList.add('open'); }
 function closeModal(m) {
   m.classList.remove('open');
+  if (m.id === 'modal-giveup') giveUpBoard = null;
   if (m.id === 'modal-howto') store.set('contexo:seenHowTo', true);
 }
 function bindModals() {
@@ -382,6 +385,7 @@ function handleHint() {
 
 function openGiveUp() {
   if (!puzzle || !state || state.won || state.gaveUp) return;
+  giveUpBoard = state;
   const effect = isRealDaily() ? 'This counts as a loss and breaks your streak.'
     : isArchive() ? 'This counts as a loss. Your streak is safe.'
     : 'Your stats and streak are safe.';
@@ -391,7 +395,7 @@ function openGiveUp() {
 }
 
 function doGiveUp() {
-  if (!puzzle || !state || state.won || state.gaveUp) return;
+  if (!puzzle || !state || state !== giveUpBoard || state.won || state.gaveUp) return;
   state.gaveUp = true;
   if (!state.scored && isRealDaily()) {
     scoreGame(false); // played-not-won, streak breaks
@@ -931,6 +935,9 @@ async function switchBoard(target, date, forceNew = false) {
     const usable = (!practice || (resume && saved?.date === date)) && Array.isArray(saved?.guesses);
     const nextState = usable ? saved : freshState();
     if (practice) nextState.date = date;
+    // A pending fetch can finish while the old confirmation is open. Dismiss
+    // it only on a successful switch, so a failed load leaves play intact.
+    if (giveUpBoard) closeModal($('modal-giveup'));
     mode = target;
     puzzleDate = date;
     oneOff = target === 'daily' && date !== todayLocal();

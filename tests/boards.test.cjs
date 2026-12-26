@@ -13,8 +13,11 @@ function board(date) {
 function setup() {
   const storage = new Map();
   const el = { value: '', style: {}, classList: { add() {} } };
+  const giveUp = { id: 'modal-giveup', classList: new Set() };
+  giveUp.classList.remove = giveUp.classList.delete;
   const context = vm.createContext({
-    document: { readyState: 'loading', addEventListener() {}, getElementById: () => el },
+    document: { readyState: 'loading', addEventListener() {},
+      getElementById: id => id === giveUp.id ? giveUp : el },
     location: { search: '' }, URLSearchParams,
     localStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
     board, el,
@@ -28,7 +31,7 @@ function setup() {
     loadPuzzle = async date => board(date);
     loadIndex = async () => ({ puzzles: ['2026-12-24', now, '2026-12-26'] });
   `);
-  return { run, storage, el };
+  return { run, storage, el, giveUp };
 }
 
 test('practice ignores future saves and always chooses a released puzzle', async () => {
@@ -77,6 +80,38 @@ test('midnight does not grant a streak for yesterday or penalize a late give-up'
   run('doGiveUp()');
   assert.equal(run('getStats().played'), 0);
   assert.equal(run('getStreak().current'), 0);
+});
+
+test('a pending Practice confirmation cannot forfeit a newly arrived Daily', async () => {
+  const { run, giveUp, storage, el } = setup();
+  await run('loadPractice(true)');
+  const loading = run(`let release;
+    loadPuzzle = date => new Promise(resolve => release = () => resolve(board(date)));
+    loadDaily(now)`);
+  run('openGiveUp()');
+  assert.match(el.textContent, /safe/);
+  assert.ok(giveUp.classList.has('open'));
+  run('release()');
+  assert.ok(await loading);
+  assert.equal(giveUp.classList.has('open'), false);
+  run('doGiveUp()'); // Even a queued click must not affect another game.
+  assert.equal(run('state.gaveUp'), false);
+  assert.equal(run('getStats().played'), 0);
+  assert.equal(storage.has('contexo:daily:2026-12-25'), false);
+  run('openGiveUp(); doGiveUp(); doGiveUp()');
+  assert.equal(run('state.gaveUp'), true);
+  assert.equal(run('getStats().played'), 1);
+});
+
+test('failed navigation keeps a confirmation valid and dismissal cancels it', async () => {
+  const { run, giveUp } = setup();
+  await run('loadDaily(now)');
+  run("openGiveUp(); loadPuzzle = async () => { throw Error('offline') }");
+  await assert.rejects(run('loadPractice(true)'), /offline/);
+  assert.ok(giveUp.classList.has('open'));
+  run("closeModal($('modal-giveup')); doGiveUp()");
+  assert.equal(run('state.gaveUp'), false);
+  assert.equal(run('getStats().played'), 0);
 });
 
 test('daily outage falls back to Practice without marking today played', async () => {
